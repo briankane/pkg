@@ -42,10 +42,8 @@ type fromPackage struct {
 
 func (p fromPackage) Source() *v1alpha1.Package { return p.src }
 
-func (p fromPackage) GroupsOf(string) []string { return nil }
-
 // echoCompiler has one function, echo.#Say, from a Package, and counts its calls.
-func echoCompiler(t *testing.T, restricted bool, calls *atomic.Int32) *cuex.Compiler {
+func echoCompiler(t *testing.T, calls *atomic.Int32) *cuex.Compiler {
 	t.Helper()
 	fn := cuexruntime.Concurrent(cuexruntime.GenericProviderFn[waitParams, waitReturns](
 		func(_ context.Context, p *waitParams) (*waitReturns, error) {
@@ -65,9 +63,6 @@ package echo
 	require.NoError(t, err)
 	src := &v1alpha1.Package{}
 	src.Namespace, src.Name = "vela-system", "echo"
-	if restricted {
-		src.Spec.Restrictions = &v1alpha1.PackageRestrictions{CallRule: v1alpha1.CallRule{Namespaces: []string{"vela-system"}}}
-	}
 	// stored as the informer stores a Package, unwrapped
 	c := cuex.NewCompilerWithInternalPackages()
 	c.Externals.Set("external://vela-system/echo", fromPackage{Package: pkg, src: src})
@@ -103,21 +98,15 @@ func prepass(attr string) []cuex.CompileOption {
 func TestCallCheck(t *testing.T) {
 	for _, path := range []struct{ name, attr string }{{"one at a time", ""}, {"together", " @concurrency(4)"}, {"from a loop, answered before resolving", "loop"}} {
 		t.Run(path.name, func(t *testing.T) {
-			t.Run("an unrestricted provider runs with no check installed", func(t *testing.T) {
+			t.Run("every call runs with no check installed", func(t *testing.T) {
 				var calls atomic.Int32
-				_, err := echoCompiler(t, false, &calls).CompileStringWithOptions(context.Background(), says(3, path.attr), prepass(path.attr)...)
+				_, err := echoCompiler(t, &calls).CompileStringWithOptions(context.Background(), says(3, path.attr), prepass(path.attr)...)
 				require.NoError(t, err)
 				require.Equal(t, int32(3), calls.Load())
 			})
-			t.Run("a restricted provider is refused with no check installed", func(t *testing.T) {
-				var calls atomic.Int32
-				_, err := echoCompiler(t, true, &calls).CompileStringWithOptions(context.Background(), says(3, path.attr), prepass(path.attr)...)
-				require.ErrorContains(t, err, "vela-system/echo is restricted, and nothing here checks who may call it")
-				require.Zero(t, calls.Load())
-			})
 			t.Run("the check sees the call, the provider and the owner, before the provider", func(t *testing.T) {
 				var calls atomic.Int32
-				c := echoCompiler(t, true, &calls)
+				c := echoCompiler(t, &calls)
 				var mu sync.Mutex
 				var seen []string
 				c.CallCheck = func(ctx context.Context, provider cuexruntime.Provider, fn string, call cue.Value) error {
@@ -137,7 +126,7 @@ func TestCallCheck(t *testing.T) {
 			})
 			t.Run("a check that allows lets every call run", func(t *testing.T) {
 				var calls atomic.Int32
-				c := echoCompiler(t, true, &calls)
+				c := echoCompiler(t, &calls)
 				var checked atomic.Int32
 				c.CallCheck = func(context.Context, cuexruntime.Provider, string, cue.Value) error {
 					checked.Add(1)

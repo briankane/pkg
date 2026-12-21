@@ -18,7 +18,6 @@ package cuex
 
 import (
 	"context"
-	"fmt"
 
 	"cuelang.org/go/cue"
 
@@ -52,13 +51,8 @@ func checkCall(ctx context.Context, call pendingCall) error {
 	if !ok {
 		return nil
 	}
-	provider := g.providers[call.provider]
-	if g.check != nil {
-		return g.check(ctx, provider, call.fn, call.value)
+	if g.check == nil {
+		return nil
 	}
-	if p, ok := provider.(cuexruntime.FromPackage); ok && p.Source().Spec.Restrictions != nil {
-		src := p.Source()
-		return fmt.Errorf("%s/%s is restricted, and nothing here checks who may call it", src.Namespace, src.Name)
-	}
-	return nil
+	return g.check(ctx, g.providers[call.provider], call.fn, call.value)
 }

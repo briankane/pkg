@@ -51,13 +51,10 @@ type Package interface {
 	CUETemplater
 }
 
-// FromPackage is a provider made from a Package object, whose restrictions
-// decide who may call it.
+// FromPackage is a provider made from a Package object.
 type FromPackage interface {
 	// Source is the Package the provider was made from.
 	Source() *v1alpha1.Package
-	// GroupsOf is the $groups of the function whose #do is do.
-	GroupsOf(do string) []string
 }
 
 // FileOf names a Package's CUE file uniquely across Packages, so the file a value
