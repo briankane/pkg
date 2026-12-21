@@ -50,6 +50,11 @@ package kube
 	#provider: "kube"
 	#effect:   "reads"
 }
+#Encode: {
+	#do:       "encode"
+	#provider: "kube"
+	#effect:   "none"
+}
 #Helper: {x: string}
 `, nil)
 	require.NoError(t, err)
@@ -59,5 +64,6 @@ package kube
 		"list":   {Name: "#List", Effect: "list", Groups: []string{"objects", "discovery"}},
 		"apply":  {Name: "#Apply", Effect: "write", Groups: []string{"objects"}},
 		"sneaky": {Name: "#Sneaky", Effect: "write"},
+		"encode": {Name: "#Encode", Effect: "none"},
 	}, got)
 }

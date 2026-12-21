@@ -23,6 +23,8 @@ import (
 
 // The effects a function may declare. A function that declares none writes.
 const (
+	// EffectNone is pure computation: the function touches nothing outside the render.
+	EffectNone  = "none"
 	EffectRead  = "read"
 	EffectList  = "list"
 	EffectWrite = "write"
@@ -37,8 +39,8 @@ type Function struct {
 }
 
 // FunctionsOf reads a package's functions, by their #do, from the top-level definitions of its files. An
-// #effect other than read, list or write, or one that is not a string literal, is write, so a read grant never
-// covers a function that does not plainly say it reads; a #groups that is not a list of string literals is none.
+// #effect other than none, read, list or write, or one that is not a string literal, is write, so a read grant never
+// covers a function that does not plainly say it reads or is pure; a #groups that is not a list of string literals is none.
 func FunctionsOf(p CUETemplater) map[string]Function {
 	out := map[string]Function{}
 	for _, bi := range p.GetImports() {
@@ -64,7 +66,7 @@ func FunctionsOf(p CUETemplater) map[string]Function {
 					case "#do":
 						do = stringLit(inner.Value)
 					case "#effect":
-						if e := stringLit(inner.Value); e == EffectRead || e == EffectList {
+						if e := stringLit(inner.Value); e == EffectNone || e == EffectRead || e == EffectList {
 							fn.Effect = e
 						}
 					case "#groups":
