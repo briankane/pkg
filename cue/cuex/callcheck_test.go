@@ -140,3 +140,37 @@ func TestCallCheck(t *testing.T) {
 		})
 	}
 }
+
+type calledAs struct{}
+
+func TestCallContext(t *testing.T) {
+	for _, path := range []struct{ name, attr string }{{"one at a time", ""}, {"together", " @concurrency(4)"}, {"from a loop, answered before resolving", "loop"}} {
+		t.Run(path.name, func(t *testing.T) {
+			var made, asStep atomic.Int32
+			fn := cuexruntime.Concurrent(cuexruntime.GenericProviderFn[waitParams, waitReturns](
+				func(ctx context.Context, p *waitParams) (*waitReturns, error) {
+					made.Add(1)
+					if ctx.Value(calledAs{}) == "step" {
+						asStep.Add(1)
+					}
+					return &waitReturns{Returns: p.Params}, nil
+				}))
+			pkg, err := cuexruntime.NewInternalPackage("echo", `
+package echo
+
+#Say: {
+	#do:       "say"
+	#provider: "echo"
+	$params:   string
+	$returns?: string
+}`, map[string]cuexruntime.ProviderFn{"say": fn})
+			require.NoError(t, err)
+			c := cuex.NewCompilerWithInternalPackages(pkg)
+			c.CallContext = func(ctx context.Context) context.Context { return context.WithValue(ctx, calledAs{}, "step") }
+			_, err = c.CompileStringWithOptions(context.Background(), says(3, path.attr), prepass(path.attr)...)
+			require.NoError(t, err)
+			require.NotZero(t, made.Load())
+			require.Equal(t, made.Load(), asStep.Load())
+		})
+	}
+}

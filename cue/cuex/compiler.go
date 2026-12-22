@@ -110,6 +110,10 @@ type Compiler struct {
 	// provider reads it. When it is not, a call to a Package with restrictions
 	// is refused, since nothing would decide who may make it.
 	CallCheck CallCheck
+
+	// CallContext, when set, gives the context a compilation's calls are checked and made with, from the
+	// compilation's own.
+	CallContext func(context.Context) context.Context
 }
 
 // CompileString compile given cue string into cue.Value

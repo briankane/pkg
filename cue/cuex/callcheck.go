@@ -42,6 +42,9 @@ type gateKey struct{}
 // concurrent path decodes each call with nothing but this context, so the gate
 // travels in it rather than around a provider.
 func (in *Compiler) gated(ctx context.Context, providers map[string]cuexruntime.Provider) context.Context {
+	if in.CallContext != nil {
+		ctx = in.CallContext(ctx)
+	}
 	return context.WithValue(ctx, gateKey{}, gate{check: in.CallCheck, providers: providers})
 }
 
