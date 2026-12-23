@@ -50,6 +50,12 @@ func TestHighestOf(t *testing.T) {
 	}
 	_, err := semver.HighestOf([]string{"latest"}, "")
 	require.ErrorContains(t, err, "no semver versions")
+
+	got, err := semver.HighestOf([]string{"1.10.0", "2.0.0-rc.1"}, "")
+	require.NoError(t, err)
+	require.Equal(t, "1.10.0", got, "no range takes releases only, as a range does")
+	_, err = semver.HighestOf([]string{"2.0.0-rc.1"}, "")
+	require.ErrorContains(t, err, "no released versions")
 }
 
 // A template calls both through the compiler, as a definition would.

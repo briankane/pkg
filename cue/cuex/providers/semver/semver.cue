@@ -8,7 +8,7 @@ package semver
 	$params: {
 		// +usage=The versions to choose from, such as a registry's tags
 		versions: [...string]
-		// +usage=A semver range, such as ^1.2 or >=1.0 <2.0; unset takes any version
+		// +usage=A semver range, such as ^1.2 or >=1.0 <2.0; unset takes any release, not a prerelease
 		range?: string
 	}
 	$returns?: {

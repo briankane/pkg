@@ -57,7 +57,8 @@ func Highest(_ context.Context, p *HighestParams) (*HighestReturns, error) {
 }
 
 // HighestOf returns the highest of names within constraint, as written in
-// names. Names that are not semver are skipped; an empty constraint takes any.
+// names. Names that are not semver are skipped; an empty constraint takes any
+// release, and a prerelease only as a range admits one.
 func HighestOf(names []string, constraint string) (string, error) {
 	var c *semver.Constraints
 	if constraint != "" {
@@ -66,10 +67,14 @@ func HighestOf(names []string, constraint string) (string, error) {
 			return "", fmt.Errorf("range %q: %w", constraint, err)
 		}
 	}
-	best, bestName := (*semver.Version)(nil), ""
+	best, bestName, prereleases := (*semver.Version)(nil), "", false
 	for _, n := range names {
 		v, err := semver.NewVersion(n)
 		if err != nil || (c != nil && !c.Check(v)) {
+			continue
+		}
+		if c == nil && v.Prerelease() != "" {
+			prereleases = true
 			continue
 		}
 		if best == nil || v.GreaterThan(best) {
@@ -77,6 +82,9 @@ func HighestOf(names []string, constraint string) (string, error) {
 		}
 	}
 	if best == nil {
+		if constraint == "" && prereleases {
+			return "", fmt.Errorf("no released versions; a range such as >=1.0.0-0 admits prereleases")
+		}
 		if constraint == "" {
 			return "", fmt.Errorf("no semver versions")
 		}
