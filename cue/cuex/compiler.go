@@ -39,6 +39,7 @@ import (
 	cueext "github.com/kubevela/pkg/cue/cuex/providers/cue"
 	"github.com/kubevela/pkg/cue/cuex/providers/http"
 	"github.com/kubevela/pkg/cue/cuex/providers/kube"
+	"github.com/kubevela/pkg/cue/cuex/providers/semver"
 	cuexutil "github.com/kubevela/pkg/cue/cuex/providers/util"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/cue/util"
@@ -2010,6 +2011,7 @@ func NewCompilerWithDefaultInternalPackages() *Compiler {
 		kube.Package,
 		cueext.Package,
 		cuexutil.Package,
+		semver.Package,
 	)
 }
 
