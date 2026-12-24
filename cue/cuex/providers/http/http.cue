@@ -18,6 +18,11 @@ package http
 			header?: [string]: string
 			// +usage=The trailer of the request
 			trailer?: [string]: string
+			// +usage=The credentials to send, applied by the provider so the secret never enters CUE
+			auth?: {
+				// +usage=The name of the Config holding them; its template names the scheme
+				config: string
+			}
 			...
 		}
 	}

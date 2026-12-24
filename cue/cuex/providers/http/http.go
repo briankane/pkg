@@ -19,6 +19,7 @@ package http
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -38,7 +39,16 @@ type RequestVars struct {
 		Body    string            `json:"body"`
 		Header  map[string]string `json:"header"`
 		Trailer map[string]string `json:"trailer"`
+		// Auth names the credentials to send with the request. The provider
+		// applies them, so the secret never enters CUE.
+		Auth *AuthRef `json:"auth,omitempty"`
 	} `json:"request"`
+}
+
+// AuthRef names a Config holding a request's credentials, in the namespace
+// the provider resolves Configs from; the Config's template names the scheme.
+type AuthRef struct {
+	Config string `json:"config"`
 }
 
 func addAll(header http.Header, values map[string]string) {
@@ -76,8 +86,12 @@ func NewRequest(ctx context.Context, vars RequestVars) (*http.Request, error) {
 	return req, nil
 }
 
-// Do execute http request and process returned result
+// Do execute http request and process returned result. It resolves no
+// credentials, so it refuses a request that names some.
 func Do(ctx context.Context, doParams *DoParams) (*DoReturns, error) {
+	if auth := doParams.Params.Request.Auth; auth != nil {
+		return nil, fmt.Errorf("credentials from config %q need a provider that resolves Configs; this one sends requests without them", auth.Config)
+	}
 	req, err := NewRequest(ctx, doParams.Params)
 	if err != nil {
 		return nil, err
