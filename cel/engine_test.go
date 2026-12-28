@@ -234,3 +234,35 @@ func TestQualifiersGoAtTheirDepth(t *testing.T) {
 	_, err := e.PropertyReferences("peer.db.at(\"a\\u0000b\").host")
 	require.ErrorContains(t, err, "NUL")
 }
+
+// A qualifier declared with NoArgument is called with nothing, and is read, delivered and refused by the same rules as one
+// that takes a string.
+func TestAQualifierWithoutAnArgument(t *testing.T) {
+	e, err := NewEngine(Root{Name: "alpha"}, Root{Name: "peer", QualifiedAt: 1, Qualifiers: []Qualifier{{Name: "at"}, {Name: "everyone", NoArgument: true}}})
+	require.NoError(t, err)
+
+	refs, err := e.PropertyReferences(`peer.db.everyone()[0].host`)
+	require.NoError(t, err)
+	require.Equal(t, []template.Reference{{Root: "peer", Path: []string{"db", template.QualifierSegment(template.BareCall("everyone")), "0", "host"}}}, refs)
+	require.Equal(t, `peer.db.everyone()[0].host`, refs[0].String())
+
+	in := map[string]interface{}{"peer": map[string]interface{}{"db": map[string]interface{}{QualifiedKey: map[string]interface{}{
+		template.BareCall("everyone"): []interface{}{map[string]interface{}{"host": "a"}, map[string]interface{}{"host": "b"}},
+	}}}}
+	got, err := e.Eval(e.DynEnv(), `peer.db.everyone().map(p, p.host).join(",")`, in)
+	require.NoError(t, err)
+	require.Equal(t, "a,b", got)
+	_, err = e.Eval(e.DynEnv(), `peer.other.everyone()`, map[string]interface{}{"peer": map[string]interface{}{"other": map[string]interface{}{}}})
+	require.ErrorContains(t, err, ".everyone() was not delivered")
+
+	for expr, want := range map[string]string{
+		`peer.db.everyone("x")`:   "no matching overload for 'everyone'",
+		`peer.db.host.everyone()`: "go straight after peer.<name>: peer.<name>.everyone()",
+		`alpha.x.everyone()`:      "goes only on a peer read",
+	} {
+		_, err := e.PropertyReferences(expr)
+		require.ErrorContains(t, err, want, expr)
+	}
+	_, err = NewEngine(Root{Name: "a", Qualifiers: []Qualifier{{Name: "at"}}}, Root{Name: "b", Qualifiers: []Qualifier{{Name: "at", NoArgument: true}}})
+	require.ErrorContains(t, err, "with an argument and without")
+}

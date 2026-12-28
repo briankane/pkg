@@ -46,17 +46,19 @@ type Root struct {
 	QualifiedAt int
 }
 
-// A Qualifier is a member call taking one literal string, answered by looking
-// up what the caller delivered under QualifiedKey. Which value it names is
+// A Qualifier is a member call taking one literal string, or nothing, answered by
+// looking up what the caller delivered under QualifiedKey. Which value it names is
 // settled before evaluation, so the call performs no I/O.
 type Qualifier struct {
 	Name string
+	// NoArgument has the call take nothing, as peer.db.everyone().
+	NoArgument bool
 	// Result is the call's type; nil is dyn.
 	Result *cel.Type
 }
 
 // QualifiedKey holds, inside a delivered value, what each qualifier call on it
-// returns, keyed by template.Call. A chained call nests the same way:
+// returns, keyed by template.Call or template.BareCall. A chained call nests the same way:
 // at("a").in("b") is the "in:b" entry inside the "at:a" entry.
 const QualifiedKey = "$q"
 
@@ -170,6 +172,9 @@ func NewEngine(roots ...Root) (*Engine, error) {
 			if prev, ok := e.qualifiers[q.Name]; ok && resultOf(prev).String() != resultOf(q).String() {
 				return nil, fmt.Errorf("qualifier %q is declared as both %s and %s", q.Name, resultOf(prev), resultOf(q))
 			}
+			if prev, ok := e.qualifiers[q.Name]; ok && prev.NoArgument != q.NoArgument {
+				return nil, fmt.Errorf("qualifier %q is declared both with an argument and without", q.Name)
+			}
 			e.qualifiers[q.Name] = q
 			e.declaredOn[q.Name] = append(e.declaredOn[q.Name], r.Name)
 			e.rootQualifiers[r.Name] = append(e.rootQualifiers[r.Name], q.Name)
@@ -279,6 +284,12 @@ func (e *Engine) qualifierFunctions() []cel.EnvOption {
 	out := make([]cel.EnvOption, 0, len(names))
 	for _, name := range names {
 		fn := name
+		if e.qualifiers[fn].NoArgument {
+			out = append(out, cel.Function(fn,
+				cel.MemberOverload("qualifier_"+fn, []*cel.Type{cel.DynType}, resultOf(e.qualifiers[fn]),
+					cel.UnaryBinding(func(recv ref.Val) ref.Val { return delivered(recv, template.BareCall(fn)) }))))
+			continue
+		}
 		out = append(out, cel.Function(fn,
 			cel.MemberOverload("qualifier_"+fn, []*cel.Type{cel.DynType, cel.StringType}, resultOf(e.qualifiers[fn]),
 				cel.BinaryBinding(func(recv, arg ref.Val) ref.Val {
@@ -313,8 +324,7 @@ func resultOf(q Qualifier) *cel.Type {
 
 // delivered looks a qualifier call up in what was delivered with its receiver.
 func delivered(recv ref.Val, call string) ref.Val {
-	fn, arg := template.SplitCall(call)
-	notDelivered := types.NewErr("read .%s(%q) was not delivered to this render", fn, arg)
+	notDelivered := types.NewErr("read %s was not delivered to this render", template.CallText(call))
 	m, ok := recv.(traits.Mapper)
 	if !ok {
 		return notDelivered
