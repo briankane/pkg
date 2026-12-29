@@ -40,6 +40,7 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awscreds "github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"golang.org/x/net/http/httpguts"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
 	"golang.org/x/oauth2/jwt"
@@ -52,10 +53,15 @@ const (
 	OAuth2ClientCredentials = "oauth2-client-credentials"
 	AWSSigV4                = "aws-sigv4"
 	GCPServiceAccount       = "gcp-service-account"
+	Header                  = "http-header"
 )
 
 // Schemes lists every scheme Authorize applies.
-var Schemes = []string{Bearer, Basic, OAuth2ClientCredentials, AWSSigV4, GCPServiceAccount}
+var Schemes = []string{Bearer, Basic, OAuth2ClientCredentials, AWSSigV4, GCPServiceAccount, Header}
+
+// framingHeaders say how a request is carried, not who sends it, so Header
+// never sets them.
+var framingHeaders = []string{"Host", "Content-Length", "Transfer-Encoding", "Connection", "Te", "Trailer", "Upgrade"}
 
 // DefaultGCPScope is the scope a GCP service account asks for when its
 // credentials name none.
@@ -136,6 +142,17 @@ func (a *Authenticator) Authorize(ctx context.Context, client *http.Client, req 
 		return nil
 	case AWSSigV4:
 		return a.sign(ctx, client, req, c, v)
+	case Header:
+		name, err := headerName(v)
+		if err != nil {
+			return err
+		}
+		value, err := v.required("value")
+		if err != nil {
+			return err
+		}
+		req.Header.Set(name, value)
+		return nil
 	default:
 		return fmt.Errorf("unknown scheme %q: one of %s", c.Scheme, strings.Join(Schemes, ", "))
 	}
@@ -368,11 +385,12 @@ func payloadHash(body string) string {
 // signatureHeaders are what a Signature V4 adds; a redirect never carries them.
 var signatureHeaders = []string{"Authorization", "X-Amz-Date", "X-Amz-Security-Token", "X-Amz-Content-Sha256"}
 
-// StripOnRedirect removes credentials from a redirected request: a signature
-// on every hop, since it covers the original URL; a token or basic auth on a
-// hop to another host. Call it from the client's CheckRedirect.
-func StripOnRedirect(req *http.Request, via []*http.Request, scheme string) {
-	if scheme == AWSSigV4 {
+// StripOnRedirect removes c's credentials from a redirected request: a
+// signature on every hop, since it covers the original URL; a token, basic
+// auth or a keyed header on a hop to another host. Call it from the client's
+// CheckRedirect.
+func StripOnRedirect(req *http.Request, via []*http.Request, c Credentials) {
+	if c.Scheme == AWSSigV4 {
 		for _, h := range signatureHeaders {
 			req.Header.Del(h)
 		}
@@ -380,7 +398,28 @@ func StripOnRedirect(req *http.Request, via []*http.Request, scheme string) {
 	}
 	if len(via) > 0 && !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
 		req.Header.Del("Authorization")
+		if name, err := headerName(values(c.Values)); c.Scheme == Header && err == nil {
+			req.Header.Del(name)
+		}
 	}
+}
+
+// headerName is the header a Header scheme sets, refused where it is not a
+// valid name or says how the request is carried.
+func headerName(v values) (string, error) {
+	name, err := v.required("header")
+	if err != nil {
+		return "", err
+	}
+	if !httpguts.ValidHeaderFieldName(name) {
+		return "", fmt.Errorf("header %q is not a valid header name", name)
+	}
+	for _, f := range framingHeaders {
+		if strings.EqualFold(name, f) {
+			return "", fmt.Errorf("header %q says how a request is carried, so it cannot hold credentials", name)
+		}
+	}
+	return name, nil
 }
 
 // values reads a scheme's inputs.

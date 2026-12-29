@@ -67,6 +67,27 @@ func TestBasic(t *testing.T) {
 	require.Equal(t, "p", pass)
 }
 
+func TestHeader(t *testing.T) {
+	req := newRequest(t, http.MethodGet, "https://api.example.com/x", "")
+	require.NoError(t, New().Authorize(context.Background(), http.DefaultClient, req, Credentials{
+		Scheme: Header, Values: map[string]any{"header": "X-API-Key", "value": "k3y-s3cr3t"}}))
+	require.Equal(t, "k3y-s3cr3t", req.Header.Get("X-API-Key"))
+}
+
+func TestHeaderRefusesNamesThatAreNotCredentials(t *testing.T) {
+	for _, name := range []string{"Host", "content-length", "Transfer-Encoding", "Connection", "X-Bad Name", "X-A\r\nX-B", ""} {
+		req := newRequest(t, http.MethodGet, "https://api.example.com/x", "")
+		err := New().Authorize(context.Background(), http.DefaultClient, req, Credentials{
+			Scheme: Header, Values: map[string]any{"header": name, "value": "k3y-s3cr3t"}})
+		require.Error(t, err, name)
+		require.NotContains(t, err.Error(), "k3y-s3cr3t")
+	}
+	req := newRequest(t, http.MethodGet, "https://api.example.com/x", "")
+	err := New().Authorize(context.Background(), http.DefaultClient, req, Credentials{
+		Scheme: Header, Values: map[string]any{"header": "X-API-Key"}})
+	require.ErrorContains(t, err, "value is required")
+}
+
 func TestRefusesAnUnknownSchemeAndMissingValues(t *testing.T) {
 	a := New()
 	req := newRequest(t, http.MethodGet, "https://api.example.com/x", "")
@@ -295,19 +316,29 @@ func TestStripOnRedirect(t *testing.T) {
 	first := newRequest(t, http.MethodGet, "https://api.example.com/a", "")
 	same := newRequest(t, http.MethodGet, "https://api.example.com/b", "")
 	same.Header.Set("Authorization", "Bearer x")
-	StripOnRedirect(same, []*http.Request{first}, Bearer)
+	StripOnRedirect(same, []*http.Request{first}, Credentials{Scheme: Bearer})
 	require.Equal(t, "Bearer x", same.Header.Get("Authorization"), "a bearer token follows a redirect on the same host")
 
 	other := newRequest(t, http.MethodGet, "https://evil.example.net/b", "")
 	other.Header.Set("Authorization", "Bearer x")
-	StripOnRedirect(other, []*http.Request{first}, Bearer)
+	StripOnRedirect(other, []*http.Request{first}, Credentials{Scheme: Bearer})
 	require.Empty(t, other.Header.Get("Authorization"))
+
+	keyed := Credentials{Scheme: Header, Values: map[string]any{"header": "X-API-Key", "value": "k"}}
+	sameKey := newRequest(t, http.MethodGet, "https://api.example.com/b", "")
+	sameKey.Header.Set("X-API-Key", "k")
+	StripOnRedirect(sameKey, []*http.Request{first}, keyed)
+	require.Equal(t, "k", sameKey.Header.Get("X-API-Key"), "a key follows a redirect on the same host")
+	otherKey := newRequest(t, http.MethodGet, "https://evil.example.net/b", "")
+	otherKey.Header.Set("X-API-Key", "k")
+	StripOnRedirect(otherKey, []*http.Request{first}, keyed)
+	require.Empty(t, otherKey.Header.Get("X-API-Key"), "never to another host")
 
 	signed := newRequest(t, http.MethodGet, "https://api.example.com/b", "")
 	for _, h := range []string{"Authorization", "X-Amz-Date", "X-Amz-Security-Token", "X-Amz-Content-Sha256"} {
 		signed.Header.Set(h, "v")
 	}
-	StripOnRedirect(signed, []*http.Request{first}, AWSSigV4)
+	StripOnRedirect(signed, []*http.Request{first}, Credentials{Scheme: AWSSigV4})
 	for _, h := range []string{"Authorization", "X-Amz-Date", "X-Amz-Security-Token", "X-Amz-Content-Sha256"} {
 		require.Empty(t, signed.Header.Get(h), "a signature is never carried to another request: %s", h)
 	}
