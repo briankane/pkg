@@ -32,10 +32,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -142,6 +144,26 @@ func TestOAuth2ClientCredentialsCachesUntilShortlyBeforeExpiry(t *testing.T) {
 	creds.Identity = "uid/2"
 	require.Equal(t, "Bearer tok-3", authorize())
 	require.EqualValues(t, 3, atomic.LoadInt32(grants))
+}
+
+// Calls that need a token at once share one grant.
+func TestConcurrentCallsShareOneGrant(t *testing.T) {
+	srv, grants := tokenServer(t, 10*time.Minute, func(url.Values) { time.Sleep(50 * time.Millisecond) })
+	a := New()
+	creds := Credentials{Scheme: OAuth2ClientCredentials, Identity: "uid/1", Values: map[string]any{
+		"tokenURL": srv.URL, "clientID": "id", "clientSecret": "secret"}}
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := newRequest(t, http.MethodGet, "https://api.example.com/x", "")
+			assert.NoError(t, a.Authorize(context.Background(), srv.Client(), req, creds))
+			assert.Equal(t, "Bearer tok-1", req.Header.Get("Authorization"))
+		}()
+	}
+	wg.Wait()
+	require.EqualValues(t, 1, atomic.LoadInt32(grants))
 }
 
 func TestCacheIsBounded(t *testing.T) {
