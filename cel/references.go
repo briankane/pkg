@@ -307,9 +307,12 @@ func (e *Engine) pathOf(expr celast.Expr) (string, []string, bool) {
 	}
 }
 
-// qualifier reads a qualifier call whose argument is a literal. Anything else is
+// qualifier reads a qualifier call whose argument is a literal, or that takes none. Anything else is
 // not a qualifier a read can be resolved against before evaluation.
 func (e *Engine) qualifier(call celast.CallExpr) (string, bool) {
+	if q, ok := e.qualifiers[call.FunctionName()]; ok && q.NoArgument {
+		return template.BareCall(q.Name), call.IsMemberFunction() && len(call.Args()) == 0
+	}
 	if !call.IsMemberFunction() || len(call.Args()) != 1 || call.Args()[0].Kind() != celast.LiteralKind {
 		return "", false
 	}
@@ -352,15 +355,19 @@ func (e *Engine) checkQualifierCalls(expr celast.Expr) error {
 			}
 			if !e.placedAt(call.Target(), root) {
 				place := root + strings.Repeat(".<name>", e.qualifiedAt[root])
-				err = fmt.Errorf("%s go straight after %s: %s.%s(\"...\")",
-					listOf(e.rootQualifiers[root]), place, place, fn)
+				arg := `"..."`
+				if e.qualifiers[fn].NoArgument {
+					arg = ""
+				}
+				err = fmt.Errorf("%s go straight after %s: %s.%s(%s)",
+					listOf(e.rootQualifiers[root]), place, place, fn, arg)
 				return
 			}
 			if _, ok := e.qualifier(call); !ok {
 				err = fmt.Errorf("%s() takes a literal string, so the read is known before evaluation", fn)
 				return
 			}
-			if nulKey(args[0]) {
+			if len(args) == 1 && nulKey(args[0]) {
 				err = fmt.Errorf("a %s() argument containing a NUL character cannot be read", fn)
 			}
 		}

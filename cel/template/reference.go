@@ -47,7 +47,7 @@ func (r Reference) String() string {
 	b.WriteString(r.Root)
 	for _, segment := range r.Path {
 		if q, ok := SegmentQualifier(segment); ok {
-			b.WriteString(callExpr(q))
+			b.WriteString(CallText(q))
 			continue
 		}
 		switch {
@@ -84,14 +84,20 @@ func SegmentQualifier(segment string) (string, bool) {
 // looked up.
 func Call(fn, arg string) string { return fn + ":" + arg }
 
-// SplitCall is the inverse of Call.
+// BareCall names one qualifier call that takes nothing, fn(), as Call does one that takes an argument.
+func BareCall(fn string) string { return fn }
+
+// SplitCall is the inverse of Call, and of BareCall with no argument.
 func SplitCall(call string) (string, string) {
 	fn, arg, _ := strings.Cut(call, ":")
 	return fn, arg
 }
 
-// callExpr renders a qualifier call the way an author writes it.
-func callExpr(call string) string {
+// CallText renders a qualifier call the way an author writes it.
+func CallText(call string) string {
+	if !strings.Contains(call, ":") {
+		return "." + call + "()"
+	}
 	fn, arg := SplitCall(call)
 	return fmt.Sprintf(".%s(%q)", fn, arg)
 }
