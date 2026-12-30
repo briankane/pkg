@@ -76,6 +76,11 @@ type externalPackage struct {
 	imports []*build.Instance
 }
 
+// Source implements FromPackage.
+func (in *externalPackage) Source() *v1alpha1.Package { return in.src }
+
+// GroupsOf implements FromPackage.
+
 func (in *externalPackage) GetProviderFn(do string) ProviderFn {
 	if in.src.Spec.Provider == nil {
 		return nil
@@ -107,10 +112,17 @@ func (in *externalPackage) GetImports() []*build.Instance {
 
 var _ Package = &externalPackage{}
 
-// NewExternalPackage create Package based on given CRD object
+var _ FromPackage = &externalPackage{}
+
+// NewExternalPackage create Package based on given CRD object. Its files are
+// named by FileOf, so a value's position says which Package wrote it.
 func NewExternalPackage(src *v1alpha1.Package) (Package, error) {
 	pkg := &externalPackage{src: src}
-	bi, err := util.BuildImport(pkg.GetPath(), src.Spec.Templates)
+	templates := make(map[string]string, len(src.Spec.Templates))
+	for file, template := range src.Spec.Templates {
+		templates[FileOf(src.Namespace, src.Name, file)] = template
+	}
+	bi, err := util.BuildImport(pkg.GetPath(), templates)
 	if err != nil {
 		return nil, err
 	}

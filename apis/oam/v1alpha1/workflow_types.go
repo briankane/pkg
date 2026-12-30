@@ -52,7 +52,26 @@ type StepInputs []InputItem
 // WorkflowStepMeta contains the meta data of a workflow step
 type WorkflowStepMeta struct {
 	Alias string `json:"alias,omitempty"`
+	// Description says what the step is for, to people reading a run.
+	// +optional
+	Description string `json:"description,omitempty"`
+	// Impact is what the step does to what it acts on. Unset reads as Safe.
+	// +optional
+	Impact StepImpact `json:"impact,omitempty"`
 }
+
+// StepImpact is what a workflow step does to what it acts on.
+// +kubebuilder:validation:Enum=Safe;Disruptive;Irreversible
+type StepImpact string
+
+const (
+	// StepImpactSafe leaves what it acts on running as it was.
+	StepImpactSafe StepImpact = "Safe"
+	// StepImpactDisruptive interrupts what it acts on, and can be put right.
+	StepImpactDisruptive StepImpact = "Disruptive"
+	// StepImpactIrreversible cannot be undone.
+	StepImpactIrreversible StepImpact = "Irreversible"
+)
 
 // WorkflowStepBase defines the workflow step base
 type WorkflowStepBase struct {
