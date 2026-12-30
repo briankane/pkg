@@ -18,6 +18,7 @@ package http_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	nethttp "net/http"
@@ -164,4 +165,41 @@ func TestNewRequestWithoutHeadersKeepsHeaderUsable(t *testing.T) {
 	require.NotNil(t, req.Header)
 	req.Header.Set("X-Added", "later")
 	require.Equal(t, "later", req.Header.Get("X-Added"))
+}
+
+func TestDoRefusesAuthItCannotResolve(t *testing.T) {
+	sent := false
+	svr := httptest.NewServer(nethttp.HandlerFunc(func(nethttp.ResponseWriter, *nethttp.Request) { sent = true }))
+	defer svr.Close()
+	src := fmt.Sprintf(`
+import "vela/http"
+
+r: http.#Get & {$params: {
+	url: %q
+	request: auth: config: "github"
+}}
+`, svr.URL)
+	_, err := cuex.NewCompilerWithInternalPackages(http.Package).CompileString(context.Background(), src)
+	require.ErrorContains(t, err, `credentials from config "github" need a provider that resolves Configs`)
+	require.False(t, sent, "nothing is sent without its credentials")
+}
+
+func TestAuthNamesAConfig(t *testing.T) {
+	src := `
+import "vela/http"
+
+r: http.#Get & {$params: {
+	url: "https://api.example.com/"
+	request: auth: config: 3
+}}
+`
+	_, err := cuex.NewCompilerWithInternalPackages(http.Package).CompileString(context.Background(), src)
+	require.Error(t, err)
+}
+
+func TestRequestVarsCarriesAuth(t *testing.T) {
+	var vars http.RequestVars
+	require.NoError(t, json.Unmarshal([]byte(`{"method":"GET","url":"u","request":{"auth":{"config":"github"}}}`), &vars))
+	require.NotNil(t, vars.Request.Auth)
+	require.Equal(t, "github", vars.Request.Auth.Config)
 }
